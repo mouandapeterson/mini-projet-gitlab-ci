@@ -86,7 +86,7 @@ Release Image:
 Deploy review:
   stage: deploy
   variables:
-    SERVER_IP: $REVIEW_SERVER_IP
+    SERVER_IP: '51.21.254.48'
   image: alpine
   <<: *deploy_app
   environment:
@@ -95,7 +95,7 @@ Deploy review:
 Deploy staging:
   stage: deploy
   variables:
-    SERVER_IP: $STAGING_SERVER_IP
+    SERVER_IP: '51.20.79.36'
   image: alpine
   <<: *deploy_app
   environment:
@@ -104,7 +104,7 @@ Deploy staging:
 Deploy Production:
   stage: deploy
   variables:
-    SERVER_IP: $PRODUCTION_SERVER_IP
+    SERVER_IP: '16.170.157.42'
   image: alpine
   <<: *deploy_app
   environment:
