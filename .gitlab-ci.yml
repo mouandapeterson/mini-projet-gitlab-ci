@@ -1,0 +1,111 @@
+stages:
+  - build
+  - test
+  - release
+  - deploy
+
+variables:
+  IMAGE_NAME: 'mini-projet-gitlab'
+  IMAGE_TAG: 'v1'
+  DOCKER_USERNAME: 'petersonmsme'
+  #DOCKER_PASSWORD: 
+  HOST_PORT: 80
+  CONTAINER_PORT: 80
+  SERVER_USERNAME: 'ubuntu'
+
+
+# Build de l'image Docker
+build:
+  stage: build
+  image: docker:latest
+  services:
+    - name: docker:dind
+    - alias: docker
+  script:
+    - docker build --no-cache -t $IMAGE_NAME:$IMAGE_TAG .
+    - docker save  -o mini-projet-gitlab.tar.gz $IMAGE_NAME:$IMAGE_TAG
+  artifacts:
+    paths:
+      - mini-projet-gitlab.tar.gz
+
+.test_template: &test_template
+  stage: test
+  before_script:
+    - apk add --no-cache curl
+  script:
+    - docker load -i mini-projet-gitlab.tar.gz
+    - docker run --rm -dp $HOST_PORT:$CONTAINER_PORT --name $IMAGE_NAME $IMAGE_NAME:$IMAGE_TAG &
+    - sleep 5
+    - curl -I "http://docker" | grep -i 200
+  
+  Test:
+    <<: *test_template
+  image: docker:latest
+  services:
+    - name: docker:dind
+    - alias: docker
+
+
+.release_image: &release_image
+  stage: release
+  image: docker:latest
+  services:
+    - name: docker:dind
+    - alias: docker
+  script:
+    # a utiliser lorsque la variable DOCKER_PASSWORD est définie ou disponible dans les variables GitLab CI/CD
+    - echo $DOCKER_PASSWORD | docker login -u $DOCKER_USERNAME --password-stdin 
+    # A utiliser lorsque la variable est definie dans le code
+    #- docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD 
+    - docker load -i mini-projet-gitlab.tar.gz
+    - docker tag $IMAGE_NAME:$IMAGE_TAG $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG
+    - docker push $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG
+
+
+Release Image:
+  <<: *release_image
+
+
+.deploy_app: &deploy_app
+  stage: deploy
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$SSH_PRIVATE_KEY" | base64 -d > /tmp/id_rsa
+    - chmod 600 /tmp/id_rsa
+    - ssh-add /tmp/id_rsa
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n" > ~/.ssh/config
+  
+  script:
+    - ssh -o StrictHostKeyChecking=no -i /tmp/id_rsa $SERVER_USERNAME@$SERVER_IP "docker pull $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG"
+    - ssh -o StrictHostKeyChecking=no -i /tmp/id_rsa $SERVER_USERNAME@$SERVER_IP "docker run --rm -dp $HOST_PORT:$CONTAINER_PORT --name $IMAGE_NAME $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG"
+    
+    
+Deploy review:
+  stage: deploy
+  variables:
+    SERVER_IP: $REVIEW_SERVER_IP
+  image: alpine
+  <<: *deploy_app
+  environment:
+    name: Review
+
+Deploy staging:
+  stage: deploy
+  variables:
+    SERVER_IP: $STAGING_SERVER_IP
+  image: alpine
+  <<: *deploy_app
+  environment:
+    name: Staging
+
+Deploy Production:
+  stage: deploy
+  variables:
+    SERVER_IP: $PRODUCTION_SERVER_IP
+  image: alpine
+  <<: *deploy_app
+  environment:
+    name: production    
