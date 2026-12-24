@@ -49,7 +49,7 @@ Release Image:
   services:
     - name: docker:dind
       alias: docker
-      
+
   script:
     - echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
     - docker load -i mini-projet-gitlab.tar
@@ -86,20 +86,20 @@ Release Image:
 Deploy review:
   extends: .deploy_app
   variables:
-    SERVER_IP: '51.21.254.48'
+    SERVER_IP: '13.49.0.226'
   environment:
     name: Review
 
 Deploy staging:
   extends: .deploy_app
   variables:
-    SERVER_IP: '51.20.79.36'
+    SERVER_IP: '16.170.172.248'
   environment:
     name: Staging
 
 Deploy Production:
   extends: .deploy_app
   variables:
-    SERVER_IP: '16.170.157.42'
+    SERVER_IP: '16.16.68.249'
   environment:
     name: production
