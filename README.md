@@ -19,12 +19,10 @@ Pipeline CI/CD qui construit une image Docker nginx, la teste, la publie sur Doc
 
 ```mermaid
 flowchart LR
-    A[git push] --> B[build]
-    B --> C[test]
-    C --> D[release<br/>Docker Hub]
-    D --> E[Deploy review]
-    D --> F[Deploy staging]
-    D --> G[Deploy Production]
+    A[git push] --> B[build] --> C[test] --> D[release<br/>Docker Hub]
+    D -->|feature/*| E[Review]
+    D -->|staging| F[Staging]
+    D -->|main + validation manuelle| G[Production]
 ```
 
 | Étape | Job | Rôle |
@@ -34,7 +32,29 @@ flowchart LR
 | release | `Release Image` | Publie l'image sur Docker Hub |
 | deploy | `Deploy review`, `Deploy staging`, `Deploy Production` | Télécharge l'image et relance le conteneur sur chaque serveur |
 
-Les trois déploiements partagent le même modèle (`.deploy_app`) et s'exécutent en parallèle.
+Les trois déploiements partagent le même modèle (`.deploy_app`).
+
+## Stratégie de branches
+
+| Branche | Environnement | Déclenchement |
+|---|---|---|
+| `feature/*` et autres (ou leur merge request) | Review | Automatique |
+| `staging` | Staging | Automatique |
+| `main` | Production | Manuel |
+
+Parcours : `feature/*` → merge request vers `staging` → merge request vers `main`.
+Chaque image est taguée avec le SHA court du commit.
+
+### Pipelines de merge request
+
+| Événement | Ce qui s'exécute |
+|---|---|
+| Merge request (source autre que `staging`) | build, test, release, déploiement Review |
+| Merge request depuis `staging` | build, test, release, sans déploiement |
+| Push ou fusion dans `staging` | build, test, release, déploiement Staging |
+| Push ou fusion dans `main` | build, test, release, notification Slack, Production manuelle |
+
+Quand une merge request est ouverte sur une branche autre que `main` ou `staging`, le pipeline de branche est désactivé pour éviter les doublons.
 
 ## Mise en place
 
@@ -86,6 +106,7 @@ cd mini-projet-gitlab-ci-git
 
 - **Webhook** : un message à la fin de chaque job, avec son statut et le lien vers les logs.
 - **GitLab for Slack** : un message de synthèse sur le pipeline.
+- **Validation de la production** : sur `main`, un message signale qu'un déploiement attend un clic.
 
 ![Notifications Slack](docs/images/06-notifications-slack.png)
 
@@ -103,9 +124,9 @@ cd mini-projet-gitlab-ci-git
 
 ## Limites et améliorations possibles
 
-- Déclencher la production manuellement, et seulement depuis `main`
+
 - Ajouter une étape d'analyse de qualité du code
-- Versionner les images avec le SHA du commit au lieu du tag fixe `v1`
+
 - Activer HTTPS avec un nom de domaine et un certificat
 - Utiliser des Elastic IP pour garder des adresses fixes
 
