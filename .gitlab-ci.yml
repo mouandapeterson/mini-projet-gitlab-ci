@@ -6,6 +6,25 @@
 # Notifications Slack a la fin de chaque job
 # ======================================================================
 
+# ======================================================================
+# STRATEGIE DE BRANCHES
+#   feature/*, autres  -> Review      (automatique)
+#   staging            -> Staging     (automatique)
+#   main               -> Production  (declenchement manuel)
+# build, Test et Release Image s'executent sur toutes les branches
+# ======================================================================
+# Quand creer un pipeline :
+#   1. pour une merge request (CI_MERGE_REQUEST_ID est alors defini)
+#   2. pas de pipeline de branche en double si une MR est deja ouverte
+#      (sauf main et staging, qui doivent toujours deployer)
+#   3. sinon, pipeline de branche classique (pas de tags)
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_COMMIT_BRANCH != "main" && $CI_COMMIT_BRANCH != "staging"'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+
 # Ordre des etapes : une etape demarre si la precedente a reussi
 stages:
   - build
@@ -17,7 +36,8 @@ stages:
 # Les secrets ne sont jamais ecrits dans ce fichier
 variables:
   IMAGE_NAME: 'mini-projet-gitlab'
-  IMAGE_TAG: 'v1'
+  # Un tag par commit : une branche n'ecrase pas l'image d'une autre
+  IMAGE_TAG: '$CI_COMMIT_SHORT_SHA'
   DOCKER_USERNAME: 'petersonms'
   HOST_PORT: '80'
   CONTAINER_PORT: '80'
@@ -141,26 +161,55 @@ Release Image:
 # Jobs de deploiement : ils heritent du modele avec "extends"
 # Seuls changent l'adresse du serveur et le nom de l'environnement
 
-# Review : serveur de relecture
+# Review : merge requests (hors source staging) et branches hors main/staging
 Deploy review:
   extends: .deploy_app
   variables:
     SERVER_IP: '13.49.0.226'
   environment:
     name: Review
+    url: 'http://$SERVER_IP'
+  resource_group: review   # un seul deploiement a la fois sur ce serveur
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME != "staging"'
+    - if: '$CI_COMMIT_BRANCH && $CI_COMMIT_BRANCH != "main" && $CI_COMMIT_BRANCH != "staging"'
 
-# Staging : serveur de pre-production
+# Staging : uniquement la branche staging
 Deploy staging:
   extends: .deploy_app
   variables:
     SERVER_IP: '16.170.172.248'
   environment:
     name: Staging
+    url: 'http://$SERVER_IP'
+  resource_group: staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "staging"'
 
-# Production : serveur final (deploiement automatique)
+# Production : uniquement la branche main, apres validation manuelle
 Deploy Production:
   extends: .deploy_app
   variables:
     SERVER_IP: '16.16.68.249'
   environment:
     name: production
+    url: 'http://$SERVER_IP'
+  resource_group: production
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+
+# ======================================================================
+# Previent dans Slack qu'une mise en production attend une validation
+# (branche main uniquement), avec un lien vers le pipeline
+# ======================================================================
+Demande validation prod:
+  stage: deploy
+  image: alpine
+  dependencies: []
+  script:
+    - |
+      wget -q -O /dev/null --header='Content-Type: application/json' --post-data="{\"text\":\":hourglass: Mise en production en attente : $CI_PIPELINE_URL\"}" "$SLACK_WEBHOOK_URL"
+  after_script: []
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
