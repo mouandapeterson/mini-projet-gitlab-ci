@@ -135,6 +135,11 @@ Dans ce projet, l'aval est représenté par le déclenchement manuel du job `Dep
 ### 4. Slack confirme le déploiement
 ![Production déployée](docs/images/12-slack-production-deployee.png)
 
+### 5. Le site est en ligne après la validation
+La production répond bien à la suite du déploiement validé manuellement.
+
+![Site en ligne après validation](docs/images/13-site-en-ligne-apres-validation.png)
+
 ## Difficultés rencontrées
 
 ![Pipeline en échec sur le déploiement](docs/images/08-pipeline-en-echec.png)
