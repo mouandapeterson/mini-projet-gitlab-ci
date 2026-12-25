@@ -112,6 +112,29 @@ cd mini-projet-gitlab-ci-git
 
 ![Intégration active](docs/images/07-integration-gitlab-slack.png)
 
+## Validation avant mise en production
+
+En entreprise, un code ne part généralement pas en production sans un accord explicite. La pratique habituelle :
+
+1. Le développeur ouvre une merge request.
+2. Un collègue relit le code et l'approuve.
+3. Les changements sont validés sur l'environnement de staging.
+4. Une personne autorisée donne son aval pour la mise en production.
+
+Dans ce projet, l'aval est représenté par le déclenchement manuel du job `Deploy Production` (`when: manual`). Pour réserver ce clic à des personnes précises, on peut protéger la branche `main`. L'approbation formelle des déploiements (environnements protégés) est une fonction des offres payantes de GitLab, non configurée ici.
+
+### 1. Slack signale qu'une mise en production attend
+![Demande de validation](docs/images/09-slack-production-en-attente.png)
+
+### 2. Le pipeline est bloqué avant la production
+![Pipeline en attente](docs/images/10-pipeline-en-attente-de-validation.png)
+
+### 3. Après validation, le déploiement s'exécute
+![Pipeline après validation](docs/images/11-pipeline-apres-validation.png)
+
+### 4. Slack confirme le déploiement
+![Production déployée](docs/images/12-slack-production-deployee.png)
+
 ## Difficultés rencontrées
 
 ![Pipeline en échec sur le déploiement](docs/images/08-pipeline-en-echec.png)
@@ -124,9 +147,7 @@ cd mini-projet-gitlab-ci-git
 
 ## Limites et améliorations possibles
 
-
 - Ajouter une étape d'analyse de qualité du code
-
 - Activer HTTPS avec un nom de domaine et un certificat
 - Utiliser des Elastic IP pour garder des adresses fixes
 
