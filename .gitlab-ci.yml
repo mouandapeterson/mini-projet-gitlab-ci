@@ -1,9 +1,20 @@
+# ======================================================================
+# Pipeline CI/CD GitLab : site statique servi par nginx dans Docker
+# 
+# Parcours : build -> test -> release (Docker Hub) -> deploy (AWS EC2)
+# Environnements : Review, Staging, Production (un serveur chacun)
+# Notifications Slack a la fin de chaque job
+# ======================================================================
+
+# Ordre des etapes : une etape demarre si la precedente a reussi
 stages:
   - build
   - test
   - release
   - deploy
 
+# Variables communes a tous les jobs
+# Les secrets ne sont jamais ecrits dans ce fichier
 variables:
   IMAGE_NAME: 'mini-projet-gitlab'
   IMAGE_TAG: 'v1'
@@ -14,8 +25,35 @@ variables:
   # A definir dans GitLab > Settings > CI/CD > Variables :
   #   DOCKER_PASSWORD : mot de passe ou token Docker Hub
   #   SSH_PRIVATE_KEY : cle privee encodee en base64 (sans passphrase)
+  #   SLACK_WEBHOOK_URL : URL du webhook Slack entrant
 
-# Build de l'image Docker
+# ======================================================================
+# NOTIFICATION SLACK
+# Script reutilisable (ancre YAML &slack_cmd) qui envoie le resultat
+# du job : succes, echec ou autre, avec un lien vers les logs.
+# Le point devant le nom empeche GitLab de le lancer comme un job.
+# ======================================================================
+.slack_cmd: &slack_cmd |
+  if [ -n "$SLACK_WEBHOOK_URL" ]; then
+    case "$CI_JOB_STATUS" in
+      success) ICON=":white_check_mark:" ;;
+      failed)  ICON=":x:" ;;
+      *)       ICON=":warning:" ;;
+    esac
+    MSG="$ICON $CI_PROJECT_NAME | $CI_JOB_STAGE / $CI_JOB_NAME : $CI_JOB_STATUS | branche $CI_COMMIT_REF_NAME | $CI_JOB_URL"
+    wget -q -O /dev/null --header='Content-Type: application/json' --post-data="{\"text\":\"$MSG\"}" "$SLACK_WEBHOOK_URL" || echo "Notification Slack non envoyee"
+  fi
+
+# Execute apres chaque job, qu'il reussisse ou qu'il echoue
+default:
+  after_script:
+    - *slack_cmd
+
+# ======================================================================
+# ETAPE 1 - BUILD
+# Construit l'image Docker et la sauvegarde dans une archive (artifact)
+# transmise aux etapes suivantes. "docker:dind" fournit le moteur Docker.
+# ======================================================================
 build:
   stage: build
   image: docker:latest
@@ -29,6 +67,11 @@ build:
     paths:
       - mini-projet-gitlab.tar
 
+# ======================================================================
+# ETAPE 2 - TEST
+# Demarre un conteneur a partir de l'image et verifie que la page
+# repond avec le code HTTP 200.
+# ======================================================================
 Test:
   stage: test
   image: docker:latest
@@ -43,6 +86,10 @@ Test:
     - sleep 5
     - curl -I "http://docker:$HOST_PORT" | grep 200
 
+# ======================================================================
+# ETAPE 3 - RELEASE
+# Publie l'image testee sur Docker Hub.
+# ======================================================================
 Release Image:
   stage: release
   image: docker:latest
@@ -56,7 +103,14 @@ Release Image:
     - docker tag $IMAGE_NAME:$IMAGE_TAG $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG
     - docker push $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG
 
-# Modele commun aux deploiements
+# ======================================================================
+# ETAPE 4 - DEPLOY : modele commun aux trois environnements
+# before_script : charge la cle SSH et prepare la connexion
+# script        : telecharge l'image et relance le conteneur sur le serveur
+# after_script  : supprime la cle temporaire puis notifie Slack
+#                 (il remplace le after_script defini dans "default")
+# StrictHostKeyChecking accept-new : accepte un serveur encore inconnu
+# ======================================================================
 .deploy_app:
   stage: deploy
   image: alpine
@@ -82,7 +136,12 @@ Release Image:
     - ssh "$SERVER_USERNAME@$SERVER_IP" "docker run -d --restart unless-stopped -p $HOST_PORT:$CONTAINER_PORT --name $IMAGE_NAME $DOCKER_USERNAME/$IMAGE_NAME:$IMAGE_TAG"
   after_script:
     - rm -f /tmp/id_rsa
+    - *slack_cmd
 
+# Jobs de deploiement : ils heritent du modele avec "extends"
+# Seuls changent l'adresse du serveur et le nom de l'environnement
+
+# Review : serveur de relecture
 Deploy review:
   extends: .deploy_app
   variables:
@@ -90,6 +149,7 @@ Deploy review:
   environment:
     name: Review
 
+# Staging : serveur de pre-production
 Deploy staging:
   extends: .deploy_app
   variables:
@@ -97,6 +157,7 @@ Deploy staging:
   environment:
     name: Staging
 
+# Production : serveur final (deploiement automatique)
 Deploy Production:
   extends: .deploy_app
   variables:
